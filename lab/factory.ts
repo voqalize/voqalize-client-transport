@@ -21,6 +21,7 @@ import { SmallWebRTCTransport } from "@pipecat-ai/small-webrtc-transport";
 
 import { createVoqalizeTransport, attachTrackChangedHandler } from "../src/transport";
 import { VoqalizeMediaManager } from "../src/mediaManager";
+import type { ScreenShareOptions } from "../src/mediaManager";
 import { startInPageBot } from "./inPageBot";
 
 interface Built {
@@ -395,6 +396,58 @@ const factory = {
       await client.disconnect().catch(() => {});
       await manager.destroy();
       await bot.stop();
+    }
+  },
+
+  /**
+   * Share the screen through a transport built with `screenShare`, and report
+   * what the engine settled on and how many frames it delivered while the page
+   * kept changing. `screenShare` undefined is the default. The page animates so
+   * a capture that only sends changed frames has something to send.
+   */
+  async screenShareAt(screenShare?: ScreenShareOptions, measureMs = 2000) {
+    const transport = createVoqalizeTransport(screenShare ? { screenShare } : {});
+    const manager = (transport as unknown as { mediaManager: VoqalizeMediaManager }).mediaManager;
+    const ticker = document.createElement("div");
+    ticker.style.cssText = "position:fixed;inset:0;font:96px monospace";
+    document.body.append(ticker);
+    let ticking = true;
+    const tick = () => {
+      if (!ticking) return;
+      ticker.textContent = String(performance.now());
+      ticker.style.background = `hsl(${Math.floor(performance.now() / 10) % 360} 80% 50%)`;
+      requestAnimationFrame(tick);
+    };
+    tick();
+    try {
+      const outcome = await manager.enableScreenShare(true);
+      const track = manager.tracks().local.screenVideo;
+      if (!track) return { outcome, settings: null, frames: 0, ms: measureMs };
+      const settings = track.getSettings();
+      const video = document.createElement("video");
+      video.muted = true;
+      video.srcObject = new MediaStream([track]);
+      document.body.append(video);
+      await video.play();
+      let frames = 0;
+      const count = () => {
+        frames += 1;
+        video.requestVideoFrameCallback(count);
+      };
+      video.requestVideoFrameCallback(count);
+      await new Promise((resolve) => setTimeout(resolve, measureMs));
+      video.remove();
+      return {
+        outcome,
+        settings: { frameRate: settings.frameRate, width: settings.width, height: settings.height },
+        frames,
+        ms: measureMs,
+      };
+    } finally {
+      ticking = false;
+      ticker.remove();
+      await manager.enableScreenShare(false);
+      await manager.destroy();
     }
   },
 };

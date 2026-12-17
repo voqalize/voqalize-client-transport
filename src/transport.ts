@@ -50,7 +50,7 @@ import { keepCallAcrossPageLoads, sessionCallStore } from "./keepCall";
 import { VoqalizeMediaManager } from "./mediaManager";
 import { reconnectOnNetworkChange } from "./reconnect";
 import { trackConnectionHealth } from "./connectionHealth";
-import type { LocalTrackChangedEvent } from "./mediaManager";
+import type { LocalTrackChangedEvent, ScreenShareOptions } from "./mediaManager";
 import type { MediaManagerSurface } from "./pipecatTypes";
 
 /**
@@ -81,6 +81,13 @@ export interface VoqalizeTransportOptions extends Omit<
    * `replaceTrack` wiring described above.
    */
   mediaManager?: VoqalizeMediaManager;
+  /**
+   * How the screen is captured: see `ScreenShareOptions`. For the manager the
+   * transport builds; with your own `mediaManager`, give it to that manager's
+   * constructor instead. Passing both throws a `TypeError`, since one of them
+   * would otherwise be ignored.
+   */
+  screenShare?: ScreenShareOptions;
   /**
    * Keep the call when the page reloads or the user follows a link on the same
    * site. The transport remembers, for this tab, the request it connected
@@ -120,8 +127,13 @@ export function createVoqalizeTransport(
    */
   readonly hasLiveCall: boolean;
 } {
-  const { mediaManager, keepAcrossPageLoads = false, ...transportOptions } = options;
-  const manager = mediaManager ?? new VoqalizeMediaManager();
+  const { mediaManager, screenShare, keepAcrossPageLoads = false, ...transportOptions } = options;
+  if (mediaManager && screenShare !== undefined) {
+    throw new TypeError(
+      "createVoqalizeTransport: pass screenShare to the VoqalizeMediaManager you construct, not alongside it",
+    );
+  }
+  const manager = mediaManager ?? new VoqalizeMediaManager(screenShare ? { screenShare } : {});
 
   const transport = new SmallWebRTCTransport({
     ...transportOptions,
