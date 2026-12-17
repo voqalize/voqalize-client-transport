@@ -195,6 +195,78 @@ export const SCREEN_CONSTRAINTS: MediaTrackConstraints = {
   frameRate: { ideal: ENCODING_POLICY.screenVideo.maxFramerate },
 };
 
+/**
+ * How the screen is captured. Every field is optional; one left out keeps the
+ * default, which is what this package did before the option existed.
+ *
+ * Each is a ceiling, not a promise. The browser captures a screen only when
+ * something on it changes, so a still screen sends fewer frames than
+ * `maxFrameRate`, and on a busy uplink the browser drops frames rather than
+ * resolution. The server caps the screen lane's bitrate, not its frame rate:
+ * see your server's documentation for raising that cap.
+ */
+export interface ScreenShareOptions {
+  /**
+   * Up to this many frames per second. A whole number from 1 to 30.
+   * Default 5: a shared screen is mostly read, not watched. Raise it when
+   * motion matters, such as typing, scrolling or code being edited.
+   */
+  maxFrameRate?: number;
+  /**
+   * The captured frame fits inside `maxWidth` × `maxHeight`, in device
+   * pixels, keeping the screen's aspect ratio. A smaller screen is captured at
+   * its own size, never scaled up. Whole numbers from 160 to 3840 (width) and
+   * 120 to 2160 (height). Default 1920 × 1080.
+   */
+  maxWidth?: number;
+  maxHeight?: number;
+}
+
+/** The bounds `ScreenShareOptions` is checked against, in one place. */
+const SCREEN_SHARE_LIMITS = {
+  maxFrameRate: [1, 30],
+  maxWidth: [160, 3840],
+  maxHeight: [120, 2160],
+} as const satisfies Record<keyof ScreenShareOptions, readonly [number, number]>;
+
+/**
+ * The `getDisplayMedia` video constraints for `options`, checked. Throws a
+ * `RangeError` naming the field, so a bad value shows up when the page builds
+ * its transport rather than when someone first shares their screen.
+ *
+ * With nothing set this returns `SCREEN_CONSTRAINTS` unchanged. A set frame
+ * rate is sent as both `ideal` and `max`: `ideal` is what the engines read as
+ * the capture rate, and `max` makes the name true on one that does not.
+ */
+export function screenShareConstraints(options: ScreenShareOptions = {}): MediaTrackConstraints {
+  if (typeof options !== "object" || options === null) {
+    throw new TypeError("screenShare must be an object");
+  }
+  for (const key of Object.keys(options)) {
+    if (!(key in SCREEN_SHARE_LIMITS)) {
+      throw new TypeError(
+        `screenShare.${key} is not an option; use ${Object.keys(SCREEN_SHARE_LIMITS).join(", ")}`,
+      );
+    }
+  }
+  for (const [key, [min, max]] of Object.entries(SCREEN_SHARE_LIMITS)) {
+    const value = options[key as keyof ScreenShareOptions];
+    if (value === undefined) continue;
+    if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+      throw new RangeError(
+        `screenShare.${key} must be a whole number from ${min} to ${max}, got ${String(value)}`,
+      );
+    }
+  }
+  const constraints: MediaTrackConstraints = { ...SCREEN_CONSTRAINTS };
+  if (options.maxWidth !== undefined) constraints.width = { max: options.maxWidth };
+  if (options.maxHeight !== undefined) constraints.height = { max: options.maxHeight };
+  if (options.maxFrameRate !== undefined) {
+    constraints.frameRate = { ideal: options.maxFrameRate, max: options.maxFrameRate };
+  }
+  return constraints;
+}
+
 export interface LocalTrackChangedEvent {
   type: LocalTrackType;
   /** The published clone, which is what the peer connection carries. */
@@ -212,6 +284,8 @@ export type LocalTrackChangedHandler = (event: LocalTrackChangedEvent) => void |
  * @internal
  */
 export interface VoqalizeMediaManagerOptions {
+  /** How the screen is captured. The one option that is public. */
+  screenShare?: ScreenShareOptions;
   /** Defaults to `navigator.mediaDevices`. Required in node. */
   mediaDevices?: MediaDevicesLike;
   /** Defaults to `document`. The muted-recovery gate reads this. */
@@ -391,6 +465,10 @@ export class VoqalizeMediaManager implements MediaManagerSurface {
   private readonly mediaDevices: MediaDevicesLike;
   private readonly visibility: VisibilitySource | undefined;
   private readonly audioConstraints: MediaTrackConstraints;
+  /** What `getDisplayMedia` is asked for: `SCREEN_CONSTRAINTS` with `screenShare` applied. */
+  private readonly screenConstraints: MediaTrackConstraints;
+  /** `ENCODING_POLICY` with the screen's frame rate following `screenShare`. */
+  private readonly policy: Readonly<Record<SlotKey, EncodingPolicy>>;
   private readonly releaseMicOnDisable: boolean;
   private readonly releaseCamOnDisable: boolean;
   private readonly mutedRecoveryMs: number;
@@ -491,10 +569,26 @@ export class VoqalizeMediaManager implements MediaManagerSurface {
     }
   };
 
-  constructor();
+  /**
+   * @param options.screenShare How the screen is captured: see
+   *   `ScreenShareOptions`. Checked here, so a bad value throws when the page
+   *   builds its manager rather than when someone first shares their screen.
+   */
+  constructor(options?: { screenShare?: ScreenShareOptions });
   /** @internal */
   constructor(options: VoqalizeMediaManagerOptions);
   constructor(options: VoqalizeMediaManagerOptions = {}) {
+    this.screenConstraints = screenShareConstraints(options.screenShare);
+    this.policy =
+      options.screenShare?.maxFrameRate === undefined
+        ? ENCODING_POLICY
+        : {
+            ...ENCODING_POLICY,
+            screenVideo: {
+              ...ENCODING_POLICY.screenVideo,
+              maxFramerate: options.screenShare.maxFrameRate,
+            },
+          };
     const mediaDevices =
       options.mediaDevices ??
       (globalThis as { navigator?: { mediaDevices?: MediaDevicesLike } }).navigator?.mediaDevices;
@@ -1014,7 +1108,7 @@ export class VoqalizeMediaManager implements MediaManagerSurface {
       // Decision 9: video only. Screen audio would need a fourth transceiver
       // and a member pipecat's interface does not have, and it puts system
       // audio into the AEC's reference path.
-      stream = await getDisplayMedia(displayMediaOptions(hints));
+      stream = await getDisplayMedia(displayMediaOptions(this.screenConstraints, hints));
     } catch (error) {
       this.screen.desired = false;
       const raw = rawError(error);
@@ -1131,7 +1225,7 @@ export class VoqalizeMediaManager implements MediaManagerSurface {
    * intent instead of its own.
    */
   encodingPolicy(): Readonly<Record<SlotKey, EncodingPolicy>> {
-    return ENCODING_POLICY;
+    return this.policy;
   }
 
   /**
@@ -2484,8 +2578,11 @@ function isDenial(error: unknown): boolean {
   return name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError";
 }
 
-function displayMediaOptions(hints?: ScreenPickerHints): DisplayMediaStreamOptions {
-  const video: MediaTrackConstraints = { ...SCREEN_CONSTRAINTS };
+function displayMediaOptions(
+  constraints: MediaTrackConstraints,
+  hints?: ScreenPickerHints,
+): DisplayMediaStreamOptions {
+  const video: MediaTrackConstraints = { ...constraints };
   const options: DisplayMediaStreamOptions & Record<string, unknown> = { video, audio: false };
   if (!hints) return options;
   if (hints.displaySurface) video.displaySurface = hints.displaySurface;

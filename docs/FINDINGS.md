@@ -424,6 +424,29 @@ sender and no rejection anywhere. Two mechanical notes that cost time:
   `RTCRtpSendParameters`, not per-encoding. It moved there in the spec, and all
   three engines read it there.
 
+## A raised screen frame rate is honoured on every engine
+
+Measured 2026-12-17 on macOS through
+[`e2e/screenShareOptions.spec.ts`](../e2e/screenShareOptions.spec.ts), with
+Playwright 1.63: chromium 1243 (Chrome 153), firefox 1543 (Firefox 155),
+webkit 2359. The page animated throughout; frames counted with
+`requestVideoFrameCallback` over 2 s.
+
+```
+                      chromium              firefox               webkit
+default (ideal 5)     5 fps   1920×1080     4.5 fps 1671×1080     5 fps   1920×1080
+maxFrameRate 15       15 fps  1920×1080     13 fps  1671×1080     15 fps  1920×1080
+30 at 1280×720 box    20 fps  1280×720      25 fps  1114×720      30 fps  1280×720
+```
+
+- `frameRate: { ideal: n, max: n }` is accepted by all three; `getSettings()`
+  reports `n`. `max` on `getDisplayMedia` is legal; `min` and `exact` are not.
+- Firefox keeps the screen's aspect ratio inside the `width`/`height` box;
+  chromium's and WebKit's synthetic sources are already 16:9, so this run does
+  not show what they do with another shape.
+- Chromium's 20 of 30 was under the full parallel run; the ceiling is a
+  ceiling.
+
 ## Behavioural facts the manager is built around
 
 - **A screen track ending because the user pressed the browser's own "Stop

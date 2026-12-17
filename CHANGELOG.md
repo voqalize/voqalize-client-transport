@@ -5,6 +5,19 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-17
+
+### Added
+
+- **`screenShare: { maxFrameRate, maxWidth, maxHeight }`**, on
+  `createVoqalizeTransport` and on the `VoqalizeMediaManager` constructor: how
+  the screen is captured. Each field is optional and a ceiling. Left out, the
+  screen is captured exactly as before, at up to 5 fps and 1920 × 1080. A value
+  out of range, or a field the type does not have, throws when the transport or
+  manager is built. Passing `screenShare` to `createVoqalizeTransport` beside a
+  `mediaManager` throws a `TypeError`. See the README's "Screen share: frame
+  rate and size". The `ScreenShareOptions` type is exported.
+
 ## [0.5.0] — 2026-11-16
 
 `mic.signal.server`, `cam.signal.server` and `connection.uplink` come from
@@ -237,7 +250,8 @@ First release.
   chromium/firefox/webkit with real ones — plus a controllable UDP relay that
   breaks and moves the network path under a live call.
 
-[Unreleased]: https://github.com/voqalize/voqalize-client-transport/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/voqalize/voqalize-client-transport/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/voqalize/voqalize-client-transport/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/voqalize/voqalize-client-transport/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/voqalize/voqalize-client-transport/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/voqalize/voqalize-client-transport/compare/v0.3.2...v0.4.0

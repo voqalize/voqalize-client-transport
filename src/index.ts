@@ -13,6 +13,10 @@
  *   yourself when the app needs it before the transport exists, and hand it
  *   to `createVoqalizeTransport({ mediaManager })`.
  *
+ *   `ScreenShareOptions` — how the screen is captured (frame rate and size),
+ *   given as `screenShare` to `createVoqalizeTransport()` or to the
+ *   manager's constructor. The manager's only public setting.
+ *
  *   `onCallHealthChanged()` on the manager, and the `CallHealth` types — what
  *   is wrong with the call's devices and connection, and what would fix it.
  *
@@ -33,6 +37,7 @@
 export { createVoqalizeTransport, attachTrackChangedHandler } from "./transport";
 export type { VoqalizeTransportOptions } from "./transport";
 export { VoqalizeMediaManager } from "./mediaManager";
+export type { ScreenShareOptions } from "./mediaManager";
 export type {
   CallHealth,
   CallHealthListener,

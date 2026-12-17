@@ -39,10 +39,11 @@ Everything else stays as it is. `client.enableMic()`, `client.updateCam()`,
 documents them, because
 this is pipecat's own transport with one class swapped out.
 
-`createVoqalizeTransport` accepts every `SmallWebRTCTransport` option. The
-manager has no settings of its own: the camera is released when the user turns
-it off (a camera light still on afterwards is a trust problem), and the
-microphone is held (re-acquiring it costs a gap in the conversation).
+`createVoqalizeTransport` accepts every `SmallWebRTCTransport` option, and
+`screenShare` (see [Screen share: frame rate and size](#screen-share-frame-rate-and-size)).
+The rest of the manager's behaviour is fixed: the camera is released when the
+user turns it off (a camera light still on afterwards is a trust problem), and
+the microphone is held (re-acquiring it costs a gap in the conversation).
 
 ### Play the agent on an element the manager knows
 
@@ -209,6 +210,43 @@ session is not supported yet.
 browser's picker, and resolves `"cancelled"` when the user closes the picker.
 That is not an error.
 
+### Screen share: frame rate and size
+
+By default the screen is captured at up to 5 frames per second and up to
+1920 × 1080. That suits a screen people read. When motion matters, such as
+typing, scrolling or code being edited, raise the frame rate:
+
+```ts
+const transport = createVoqalizeTransport({
+  webrtcRequestParams,
+  screenShare: { maxFrameRate: 15 },
+});
+```
+
+With your own manager, give it to the manager instead. Passing `screenShare`
+to `createVoqalizeTransport` beside a `mediaManager` throws a `TypeError`.
+
+```ts
+const mediaManager = new VoqalizeMediaManager({ screenShare: { maxFrameRate: 15 } });
+const transport = createVoqalizeTransport({ mediaManager, webrtcRequestParams });
+```
+
+| Field          | Default | Allowed               | Meaning                                     |
+| -------------- | ------- | --------------------- | ------------------------------------------- |
+| `maxFrameRate` | 5       | whole number 1–30     | Up to this many frames per second.          |
+| `maxWidth`     | 1920    | whole number 160–3840 | The captured frame fits inside this width.  |
+| `maxHeight`    | 1080    | whole number 120–2160 | The captured frame fits inside this height. |
+
+Every field is a ceiling, not a promise. A screen is captured only when
+something on it changes, so a still screen sends fewer frames, and on a busy
+uplink the browser drops frames rather than resolution. The frame keeps the
+screen's aspect ratio inside `maxWidth` × `maxHeight`, and a smaller screen is
+never scaled up. A value outside the range, or a field not in the table,
+throws when the transport or manager is built, not when someone first shares.
+
+More frames need more bits. Your server caps the screen lane's bitrate; at a
+higher frame rate, check that cap leaves room for the motion you expect.
+
 ### Keep the call across page loads
 
 A full page load — a reload, or a link to another page of the same site —
@@ -267,8 +305,10 @@ attachTrackChangedHandler(transport, mediaManager);
 ```
 
 The package exports `createVoqalizeTransport`, `VoqalizeMediaManager`,
-`attachTrackChangedHandler` and the `VoqalizeTransportOptions` type. The manager's members are pipecat's
-`MediaManager` and `bindOutputElement()`; nothing else is public.
+`attachTrackChangedHandler` and the `VoqalizeTransportOptions` and
+`ScreenShareOptions` types. The manager's members are pipecat's `MediaManager`
+and `bindOutputElement()`, and its constructor takes `screenShare`; nothing else
+is public.
 
 ## What it does that a thin wrapper would not
 
@@ -284,7 +324,8 @@ The package exports `createVoqalizeTransport`, `VoqalizeMediaManager`,
   m-line and triggers no renegotiation.
 - **Tunes each lane for what it carries.** Speech at 32 kbps on the mic;
   `maintain-framerate` on the camera; `maintain-resolution` at 1080p and 5 fps
-  on the screen, because a shared screen is read, not watched.
+  on the screen by default, because a shared screen is mostly read, not
+  watched. `screenShare` raises the screen's frame rate where it is watched.
 - **Serializes every mutation.** One queue. pipecat's interface declares
   `enableMic`/`updateCam` as returning `void`, so the transport never awaits a
   device switch and a user double-clicking a toggle would otherwise interleave
